@@ -1,32 +1,57 @@
-name: Update content submodule
+name: Publish Garden from Vault
 
 on:
+  repository_dispatch:
+    types: [vault-public-updated]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
-  update-content:
-    runs-on: ubuntu-latest
-    permissions: write-all
+  build:
+    runs-on: ubuntu-22.04
     steps:
-      - name: Checkout repo
+      - name: Check out Garden
+        uses: actions/checkout@v4
+
+      - name: Check out public vault content
         uses: actions/checkout@v4
         with:
-          submodules: recursive
-          ssh-key: ${{ secrets.VAULT_SSH_KEY }}
+          repository: Nishanth-Gobi/Obsidian-Vault
+          ref: public
+          path: content
+          ssh-key: ${{ secrets.VAULT_READ_SSH_KEY }}
+          persist-credentials: false
 
-      - name: Update submodule
-        run: |
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
 
-          git submodule update --init --remote --rebase content
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Commit and push changes
-        run: |
-          git add content
-          if [[ -n "$(git status --porcelain)" ]]; then
-            git commit -m "chore: update content submodule"
-            git push
-          else
-            echo "No changes to commit."
-          fi
+      - name: Build Quartz
+        run: npx quartz build
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
